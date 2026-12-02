@@ -183,6 +183,9 @@ device, but other models are untested.
 
 ## Changelog
 
+- **1.1.2** (2026-12-01) — fixes devices failing at startup after 1.1.0 (the
+  patch could be applied too late), and the TP-Link account being ignored for
+  devices with no stored login. **Use this instead of 1.1.0 or 1.1.1.**
 - **1.1.1** (2026-12-01) — strips, dimmers and wall switches no longer show up
   as a plain plug after a KLAP reconnect
   ([#2](https://github.com/tnummy/homeassistant-kasa-klap-fix/issues/2)).

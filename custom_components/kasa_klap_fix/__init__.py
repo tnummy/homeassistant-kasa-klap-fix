@@ -14,7 +14,9 @@ For devices whose firmware moved to TPAP, also give the TP-Link account:
 import logging
 
 import voluptuous as vol
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
@@ -62,7 +64,33 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         _LOGGER.exception("kasa_klap_fix: FAILED to apply patch")
         return False
     _LOGGER.info(
-        "kasa_klap_fix: patch applied (XOR forced for: %s)",
+        "kasa_klap_fix: patch applied (XOR forced for: %s; TP-Link account for "
+        "TPAP: %s)",
         ", ".join(hosts) if hosts else "no hosts",
+        "configured" if account else "not configured",
     )
+
+    # The TPAP transport's imports are slow, so they are kept out of apply()
+    # and warmed up here in the background instead.
+    from .patch import load_tpap
+
+    hass.async_add_executor_job(load_tpap)
+
+    async def _retry_failed_entries(_event: Event) -> None:
+        """Give tplink entries that failed during startup one more try.
+
+        Nothing orders this component before the tplink integration, so an
+        entry can try its device before the patch is in place. A login
+        failure then leaves it in an error state that Home Assistant does
+        not retry by itself.
+        """
+        for entry in hass.config_entries.async_entries("tplink"):
+            if entry.state is ConfigEntryState.SETUP_ERROR:
+                _LOGGER.info(
+                    "kasa_klap_fix: retrying %s, which failed during startup",
+                    entry.title,
+                )
+                hass.config_entries.async_schedule_reload(entry.entry_id)
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _retry_failed_entries)
     return True
