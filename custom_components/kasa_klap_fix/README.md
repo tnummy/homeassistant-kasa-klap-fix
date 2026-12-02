@@ -56,3 +56,29 @@ After restart, check Settings > System > Logs for lines like:
     falling back to the unauthenticated XOR transport.
 
 That means it worked.
+
+## TPAP fallback (v1.1.0)
+
+HS200 firmware 1.4.0 (and other `SMART.*` Kasa/Tapo firmware) replaces KLAP and
+AES with TPAP, which no released python-kasa speaks. Home Assistant then shows
+the device as unavailable while its entry still says "loaded", and the log has
+`responded with unexpected klap response b'<html>...200 OK...'`.
+
+With the TP-Link account configured, this component logs in to those devices
+with TPAP instead:
+
+    kasa_klap_fix:
+      username: !secret tplink_username
+      password: !secret tplink_password
+
+- Decided per connection, like the XOR fallback: a device is only moved to TPAP
+  after its normal login fails and it confirms it knows the TPAP login. Devices
+  that still log in normally are not touched.
+- The password is needed because TPAP proves knowledge of the real account
+  password; the hash Home Assistant stores is not enough. It is used in memory
+  only and is not written into the device's config entry.
+- If a device refuses the account, it is left alone for 6 hours, because
+  repeated refusals lock the device.
+- The TPAP code in `custom_components/kasa_klap_fix/tpap/` is vendored from the
+  unmerged python-kasa pull request #1592 and is GPL-3.0-or-later. Remove this
+  fallback once Home Assistant ships a python-kasa with TPAP support.
