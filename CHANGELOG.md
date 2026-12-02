@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.1.2 — 2026-12-01
+
+### Fixed
+
+- **Devices failing at startup that worked before 1.1.0.** Importing the TPAP
+  code made this component slower to start than the tplink integration, so
+  devices could try to log in before the patch was applied. Those that depend
+  on the KLAP v2 or XOR fallback then failed with "could not authenticate" and
+  stayed that way until reloaded. The TPAP code is now imported in the
+  background, after the patch is in place (start-up work drops from seconds to
+  a fraction of a second).
+- **TP-Link account ignored for devices with no stored login.** When Home
+  Assistant held neither credentials nor a credentials hash for a device, the
+  configured `username` / `password` were not used and the log wrongly asked
+  for them to be set.
+
+### Added
+
+- Once Home Assistant has started, tplink entries left in a setup error are
+  reloaded once, so a device that lost the start-up race recovers on its own.
+
+### Notes
+
+- If you installed 1.1.0 or 1.1.1 and devices went unavailable after a restart,
+  update and restart; if Home Assistant asks you to re-authenticate a device,
+  do so once.
+
 ## 1.1.1 — 2026-12-01
 
 ### Fixed

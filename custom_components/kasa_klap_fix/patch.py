@@ -80,8 +80,12 @@ TimeoutError_ = None
 SmartProtocol = None
 AesTransport = None
 Credentials = None
-#: None when the vendored transport could not be imported (ecdsa missing)
+#: The vendored TPAP transport. Imported on first use, not in apply(): its
+#: cryptography and ecdsa imports take seconds on small hardware, and apply()
+#: has to finish before the tplink integration starts connecting.
 TpapTransport = None
+#: Set when that import failed (ecdsa missing), so it is not retried.
+_TPAP_UNAVAILABLE = False
 
 
 def _load_kasa() -> None:
@@ -143,15 +147,32 @@ def _load_kasa() -> None:
         ConnectionError_ = _ConnectionError
         SmartProtocol = _SmartProtocol
         AesTransport = _AesTransport
-
-        from .tpap.transport import TpapTransport as _TpapTransport
-
-        TpapTransport = _TpapTransport
     except Exception as err:  # noqa: BLE001 - never let this break the KLAP fixes
-        TpapTransport = None
+        SmartProtocol = None
+        _LOGGER.warning(
+            "kasa_klap_fix: TPAP fallback disabled, python-kasa lacks what it "
+            "needs: %r",
+            err,
+        )
+
+
+def load_tpap() -> bool:
+    """Import the vendored TPAP transport. Blocking: call from an executor."""
+    global TpapTransport, _TPAP_UNAVAILABLE
+    if TpapTransport is not None:
+        return True
+    if _TPAP_UNAVAILABLE:
+        return False
+    try:
+        from .tpap.transport import TpapTransport as _TpapTransport
+    except Exception as err:  # noqa: BLE001
+        _TPAP_UNAVAILABLE = True
         _LOGGER.warning(
             "kasa_klap_fix: TPAP fallback disabled, could not import it: %r", err
         )
+        return False
+    TpapTransport = _TpapTransport
+    return True
 
 
 _PATCH_FLAG = "_kasa_klap_fix_patched"
@@ -300,7 +321,9 @@ TPAP_HOSTS: set[str] = set()
 
 def _tpap_candidate(transport) -> bool:  # type: ignore[no-untyped-def]
     """True for a plain-http SMART-family device still on KLAP or AES."""
-    if TpapTransport is None or isinstance(transport, TpapTransport):
+    if _TPAP_UNAVAILABLE:
+        return False
+    if TpapTransport is not None and isinstance(transport, TpapTransport):
         return False
     if not isinstance(transport, (KlapTransport, AesTransport)):
         return False
@@ -371,18 +394,31 @@ def _patch_smart_query() -> None:
             host = old._host
             if _TPAP_BACKOFF.get(host, 0.0) > time.monotonic():
                 raise
-            credentials = old._credentials or TPAP_CREDENTIALS
+            # The KLAP and AES transports substitute an empty Credentials
+            # object when Home Assistant has neither credentials nor a hash,
+            # so check for a user name rather than for an object.
+            credentials = old._credentials
+            if credentials is None or not credentials.username:
+                credentials = TPAP_CREDENTIALS
             if credentials is None or not credentials.username:
                 if host not in _TPAP_WARNED:
                     _TPAP_WARNED.add(host)
                     _LOGGER.warning(
-                        "%s failed its login (%s). If its firmware moved to "
-                        "TPAP, set username and password under kasa_klap_fix "
-                        "in configuration.yaml so it can be reached again.",
+                        "%s failed its login (%s). No TP-Link account is "
+                        "configured: if its firmware moved to TPAP, set "
+                        "username and password under kasa_klap_fix in "
+                        "configuration.yaml so it can be reached again.",
                         host,
                         first,
                     )
                 raise
+
+            if TpapTransport is None:
+                loaded = await asyncio.get_running_loop().run_in_executor(
+                    None, load_tpap
+                )
+                if not loaded:
+                    raise
 
             new = TpapTransport(config=old._config)
             # Not through the config: the device object keeps using that, and
@@ -536,13 +572,13 @@ def apply(force_xor_hosts=(), tpap_credentials=None) -> None:
     _patch_iot_query()
     _patch_factory()
     _patch_device_class()
-    if TpapTransport is not None:
+    if SmartProtocol is not None:
         _patch_smart_query()
     setattr(KlapTransport, _PATCH_FLAG, True)
     _LOGGER.info(
         "kasa_klap_fix applied (XOR forced for: %s; TPAP fallback: %s)",
         ", ".join(sorted(FORCE_XOR_HOSTS)) or "none",
-        "off, not importable"
-        if TpapTransport is None
+        "off, python-kasa too old"
+        if SmartProtocol is None
         else "on" if TPAP_CREDENTIALS else "on, no account configured",
     )

@@ -1,7 +1,7 @@
 {
   "domain": "kasa_klap_fix",
   "name": "Kasa KLAP v2 auth fix",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "documentation": "https://github.com/tnummy/homeassistant-kasa-klap-fix",
   "dependencies": [],
   "codeowners": [],
