@@ -28,12 +28,27 @@ Two independent fallbacks, applied to python-kasa at runtime.
 
 A device that works on v1 never takes an extra round trip, which keeps this safe
 on a mixed fleet.
+
+3. TPAP fallback
+   Firmware 1.4.0 for the HS200 (and other SMART.* Kasa/Tapo devices) drops
+   KLAP and AES for TPAP, a SPAKE2+ login no released python-kasa speaks. The
+   device then answers the KLAP handshake with a plain "200 OK" web page, or
+   the AES handshake with error 1003, and Home Assistant shows it unavailable.
+   When a SMART-family device fails that way we ask it whether it knows the
+   TPAP login and, if it does, swap that connection onto the TPAP transport
+   vendored in ./tpap from python-kasa pull request #1592.
+
+   TPAP needs the real TP-Link account password, not the one-way hash Home
+   Assistant keeps, so this only works with `username` and `password` set in
+   the component's configuration (or right after a re-authentication, while
+   Home Assistant still holds them in memory).
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,6 +65,14 @@ IotProtocol = None
 KlapTransport = None
 KlapTransportV2 = None
 XorTransport = None
+KasaException = None
+ConnectionError_ = None
+TimeoutError_ = None
+SmartProtocol = None
+AesTransport = None
+Credentials = None
+#: None when the vendored transport could not be imported (ecdsa missing)
+TpapTransport = None
 
 
 def _load_kasa() -> None:
@@ -61,6 +84,8 @@ def _load_kasa() -> None:
     """
     global device_factory, DeviceConfig, AuthenticationError
     global IotProtocol, KlapTransport, KlapTransportV2, XorTransport
+    global KasaException, ConnectionError_, TimeoutError_, SmartProtocol
+    global AesTransport, Credentials, TpapTransport
 
     from kasa import device_factory as _device_factory
     from kasa.deviceconfig import DeviceConfig as _DeviceConfig
@@ -92,6 +117,33 @@ def _load_kasa() -> None:
             break
         except (ImportError, AttributeError):
             continue
+
+    # Everything below is only needed by the TPAP fallback. A python-kasa too
+    # old to have any of it simply leaves that fallback off.
+    try:
+        from kasa.credentials import Credentials as _Credentials
+        from kasa.exceptions import KasaException as _KasaException
+        from kasa.exceptions import TimeoutError as _TimeoutError
+        from kasa.exceptions import _ConnectionError
+        from kasa.protocols import SmartProtocol as _SmartProtocol
+        from kasa.transports import AesTransport as _AesTransport
+
+        Credentials = _Credentials
+        KasaException = _KasaException
+        TimeoutError_ = _TimeoutError
+        ConnectionError_ = _ConnectionError
+        SmartProtocol = _SmartProtocol
+        AesTransport = _AesTransport
+
+        from .tpap.transport import TpapTransport as _TpapTransport
+
+        TpapTransport = _TpapTransport
+    except Exception as err:  # noqa: BLE001 - never let this break the KLAP fixes
+        TpapTransport = None
+        _LOGGER.warning(
+            "kasa_klap_fix: TPAP fallback disabled, could not import it: %r", err
+        )
+
 
 _PATCH_FLAG = "_kasa_klap_fix_patched"
 
@@ -221,6 +273,174 @@ def _patch_factory() -> None:
             mod.get_protocol = get_protocol
 
 
+#: TP-Link account used for TPAP logins when Home Assistant has only a hash.
+TPAP_CREDENTIALS = None
+
+#: host -> time.monotonic() before which TPAP is not attempted again.
+_TPAP_BACKOFF: dict[str, float] = {}
+#: The device answered but offered no TPAP login: it is failing for some
+#: other reason, so do not probe it on every poll.
+_TPAP_PROBE_BACKOFF = 600.0
+#: The device refused the password or is locked. Every refused pake_share
+#: counts toward the device's lockout, so wait a long time before another.
+_TPAP_AUTH_BACKOFF = 6 * 3600.0
+_TPAP_WARNED: set[str] = set()
+#: Hosts currently on the TPAP transport, for diagnostics.
+TPAP_HOSTS: set[str] = set()
+
+
+def _tpap_candidate(transport) -> bool:  # type: ignore[no-untyped-def]
+    """True for a plain-http SMART-family device still on KLAP or AES."""
+    if TpapTransport is None or isinstance(transport, TpapTransport):
+        return False
+    if not isinstance(transport, (KlapTransport, AesTransport)):
+        return False
+    ctype = transport._config.connection_type
+    return str(ctype.device_family.value).startswith("SMART.") and not ctype.https
+
+
+#: What an HS200 on firmware 1.4.0 announces. Used when the device knows the
+#: TPAP login but, with Third-Party Compatibility on, announces AES instead.
+_TPAP_DEFAULT_LOGIN = {"tls": 0, "port": 80, "pake": [2]}
+
+
+async def _tpap_probe(transport):  # type: ignore[no-untyped-def]
+    """Return the device's TPAP login settings, or None if it has no TPAP.
+
+    This is an unauthenticated question that does not count toward the
+    device's failed-login lockout. Three answers have been seen:
+
+      firmware without TPAP        {"error_code": 1003}
+      TPAP firmware, compat off    {"result": {"sub_method": "discover",
+                                    "tpap": {...}, "mac": ...}}
+      TPAP firmware, compat on     {"result": {"sub_method": "discover",
+                                    "tpap_preferred": false}}
+
+    The last one advertises AES, refuses the AES handshake with 1003, and
+    still accepts a TPAP login with the usual settings.
+    """
+    from .tpap.params import TpapParameters
+
+    status, data = await transport._http_client.post(
+        transport._bootstrap_url.with_path("/"),
+        json={"method": "login", "params": {"sub_method": "discover"}},
+        headers=transport.COMMON_HEADERS,
+    )
+    if status != 200 or not isinstance(data, dict) or data.get("error_code") != 0:
+        return None
+    result = data.get("result")
+    if not isinstance(result, dict) or result.get("sub_method") != "discover":
+        return None
+    announced = result.get("tpap")
+    mac = result.get("mac")
+    return TpapParameters._from_tpap_object(
+        announced if isinstance(announced, dict) else _TPAP_DEFAULT_LOGIN,
+        mac=mac if isinstance(mac, str) else None,
+    )
+
+
+def _patch_smart_query() -> None:
+    """Fall back to TPAP when a SMART device no longer speaks KLAP or AES.
+
+    Like the XOR fallback this is decided per live connection, from how the
+    device actually answers, so it needs no list of hosts and leaves devices
+    that still log in normally untouched.
+    """
+    original = SmartProtocol._query
+
+    async def _query(self, request, retry_count: int = 3):  # type: ignore[no-untyped-def]
+        try:
+            return await original(self, request, retry_count)
+        except (ConnectionError_, TimeoutError_):
+            raise  # unreachable device: nothing to learn from that
+        except Exception as first:  # noqa: BLE001
+            # Not only KasaException: the AES transport fails with a bare
+            # JSONDecodeError on firmware that moved to TPAP.
+            old = self._transport
+            if not _tpap_candidate(old):
+                raise
+            host = old._host
+            if _TPAP_BACKOFF.get(host, 0.0) > time.monotonic():
+                raise
+            credentials = old._credentials or TPAP_CREDENTIALS
+            if credentials is None or not credentials.username:
+                if host not in _TPAP_WARNED:
+                    _TPAP_WARNED.add(host)
+                    _LOGGER.warning(
+                        "%s failed its login (%s). If its firmware moved to "
+                        "TPAP, set username and password under kasa_klap_fix "
+                        "in configuration.yaml so it can be reached again.",
+                        host,
+                        first,
+                    )
+                raise
+
+            new = TpapTransport(config=old._config)
+            # Not through the config: the device object keeps using that, and
+            # the password should not travel further than this transport.
+            new._credentials = credentials
+            try:
+                login = await _tpap_probe(new)
+            except Exception:  # noqa: BLE001
+                login = None
+            if login is None:
+                _TPAP_BACKOFF[host] = time.monotonic() + _TPAP_PROBE_BACKOFF
+                _LOGGER.debug("%s does not offer TPAP; leaving it as it is", host)
+                await _close_quietly(new)
+                raise first
+            new._tpap = login
+            try:
+                await new.perform_handshake()
+            except (ConnectionError_, TimeoutError_):
+                await _close_quietly(new)
+                raise first
+            except AuthenticationError as err:
+                _TPAP_BACKOFF[host] = time.monotonic() + _TPAP_AUTH_BACKOFF
+                _LOGGER.error(
+                    "%s speaks TPAP but refused the configured TP-Link "
+                    "account: %s. Not trying again for %d hours, as repeated "
+                    "failures lock the device.",
+                    host,
+                    err,
+                    _TPAP_AUTH_BACKOFF // 3600,
+                )
+                await _close_quietly(new)
+                raise first
+            except Exception as err:  # noqa: BLE001
+                blocked = "blocked" in str(err)
+                _TPAP_BACKOFF[host] = time.monotonic() + (
+                    _TPAP_AUTH_BACKOFF if blocked else _TPAP_PROBE_BACKOFF
+                )
+                _LOGGER.log(
+                    logging.ERROR if blocked else logging.DEBUG,
+                    "TPAP fallback for %s not possible: %s",
+                    host,
+                    err,
+                )
+                await _close_quietly(new)
+                raise first
+
+            await _close_quietly(old)
+            self._transport = new
+            TPAP_HOSTS.add(host)
+            _LOGGER.warning(
+                "%s no longer accepts %s (%s); logged in with TPAP instead.",
+                host,
+                type(old).__name__,
+                first,
+            )
+            return await original(self, request, retry_count)
+
+    SmartProtocol._query = _query  # type: ignore[method-assign]
+
+
+async def _close_quietly(transport) -> None:  # type: ignore[no-untyped-def]
+    try:
+        await transport.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def resolved_imports() -> dict:
     """What we managed to import, for diagnostics."""
     return {
@@ -228,11 +448,15 @@ def resolved_imports() -> dict:
         "KlapTransport": getattr(KlapTransport, "__module__", None),
         "KlapTransportV2": getattr(KlapTransportV2, "__module__", None),
         "XorTransport": getattr(XorTransport, "__module__", None),
+        "TpapTransport": getattr(TpapTransport, "__module__", None),
     }
 
 
-def apply(force_xor_hosts=()) -> None:
-    """Apply both fallbacks. Safe to call more than once.
+def apply(force_xor_hosts=(), tpap_credentials=None) -> None:
+    """Apply the fallbacks. Safe to call more than once.
+
+    tpap_credentials is an optional (username, password) pair for the TPAP
+    fallback.
 
     Intended to be run from an executor (see __init__.py) so the python-kasa
     imports in _load_kasa() do not block Home Assistant's event loop.
@@ -250,13 +474,21 @@ def apply(force_xor_hosts=()) -> None:
             + f". Resolved: {resolved_imports()}"
         )
     FORCE_XOR_HOSTS.update(force_xor_hosts)
+    global TPAP_CREDENTIALS
+    if tpap_credentials and tpap_credentials[0] and Credentials is not None:
+        TPAP_CREDENTIALS = Credentials(tpap_credentials[0], tpap_credentials[1])
     if getattr(KlapTransport, _PATCH_FLAG, False):
         return
     _patch_handshake()
     _patch_iot_query()
     _patch_factory()
+    if TpapTransport is not None:
+        _patch_smart_query()
     setattr(KlapTransport, _PATCH_FLAG, True)
     _LOGGER.info(
-        "kasa_klap_fix applied (XOR forced for: %s)",
+        "kasa_klap_fix applied (XOR forced for: %s; TPAP fallback: %s)",
         ", ".join(sorted(FORCE_XOR_HOSTS)) or "none",
+        "off, not importable"
+        if TpapTransport is None
+        else "on" if TPAP_CREDENTIALS else "on, no account configured",
     )
