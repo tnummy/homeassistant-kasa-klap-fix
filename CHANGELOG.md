@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.1.1 — 2026-12-01
+
+### Fixed
+
+- **Strips, dimmers and wall switches showing up as a plain plug**
+  ([#2](https://github.com/tnummy/homeassistant-kasa-klap-fix/issues/2)). When
+  Home Assistant reconnected to a saved IOT-family device over KLAP,
+  python-kasa 0.10.x picked its type from the family name, which always means
+  "plug", and only asked the device what it is on connections that started on
+  XOR. An HS300 came up as one plug with no outlets, dimmers without
+  brightness, and KS200M switches without their motion and light sensors. The
+  component now asks the device first on every IOT connection, as later
+  python-kasa does. Based on the approach in
+  [#1](https://github.com/tnummy/homeassistant-kasa-klap-fix/pull/1) by
+  Corey Donohoe (@atmos).
+
+### Notes
+
+- Verified on a KS200M and an HS210 reached through the XOR fallback (plain
+  plug before, wall switch after). Not tested on an HS300 or a dimmer.
+- A device that Home Assistant already created as a plug may keep stale
+  entities; reload its entry, or remove and re-add it, after updating.
+
 ## 1.1.0 — 2026-12-01
 
 ### Added

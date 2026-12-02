@@ -24,6 +24,10 @@ device's normal login fails:
    knows the TPAP login, that connection is switched to the TPAP transport in
    `tpap/`. Needs the TP-Link account; see "TPAP fallback" below.
 
+It also asks every IOT-family device what type it is before creating it, so
+strips, dimmers and wall switches reached this way are not created as a plain
+plug.
+
 Each decision is made per live connection, not from a list of IP addresses,
 so it survives DHCP reassignment. Devices that authenticate normally are never
 touched and take no extra round trip.
