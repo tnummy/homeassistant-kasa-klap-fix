@@ -13,7 +13,10 @@ If some of your Kasa switches/plugs work fine in Home Assistant but a handful
 refuse no matter what you type, or dropped out overnight after an automatic
 firmware update, this is for you.
 
-![Quick-start infographic: download the component, copy it to custom_components, add kasa_klap_fix to configuration.yaml, restart, then add your Kasa device](docs/infographic.jpg)
+![Quick-start infographic for v1.1.2 and newer: install the component through HACS or by copying it to custom_components, add kasa_klap_fix with your TP-Link account to configuration.yaml, put the login in secrets.yaml, check the configuration and restart, and your devices reconnect](docs/infographic.png)
+
+If you're using v1.0.0 or v1.0.1, follow [these instructions](docs/infographic-v1.0.jpg)
+instead.
 
 ## The problem
 
