@@ -20,8 +20,15 @@
 
 - Verified on a KS200M and an HS210 reached through the XOR fallback (plain
   plug before, wall switch after). Not tested on an HS300 or a dimmer.
-- A device that Home Assistant already created as a plug may keep stale
-  entities; reload its entry, or remove and re-add it, after updating.
+- **Behaviour change for devices that were wrongly created as a plug.** They
+  now get their real type, which changes their entities in Home Assistant: a
+  dimmer that appeared as `switch.<name>` becomes `light.<name>`, a strip gains
+  its outlet entities, and a KS200M gains its motion and light sensors. The
+  old entity goes unavailable, so update any automations, scripts or
+  dashboards that point at it, and delete the stale entity. If the device
+  still shows its old type, reload its entry, or remove and re-add it.
+- No configuration changes are needed. Devices that already had the right
+  type are not affected.
 
 ## 1.1.0 — 2026-12-01
 
