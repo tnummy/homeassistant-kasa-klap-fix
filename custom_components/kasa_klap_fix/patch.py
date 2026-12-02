@@ -42,6 +42,15 @@ on a mixed fleet.
    Assistant keeps, so this only works with `username` and `password` set in
    the component's configuration (or right after a re-authentication, while
    Home Assistant still holds them in memory).
+
+4. Device type from the device, not the family
+   When Home Assistant reconnects to a saved IOT-family device over KLAP,
+   python-kasa 0.10.x picks its class from the family name alone, and
+   IOT.SMARTPLUGSWITCH always maps to a plain plug. It only asks the device
+   what it is when the connection starts on XOR. Fallbacks 1 and 2 start on
+   KLAP, so an HS300 strip came up as one plug with no outlets and HS220 /
+   KS220 dimmers with no brightness. We ask the device first on every IOT
+   connection, as later python-kasa does.
 """
 
 from __future__ import annotations
@@ -441,6 +450,50 @@ async def _close_quietly(transport) -> None:  # type: ignore[no-untyped-def]
         pass
 
 
+def _patch_device_class() -> None:
+    """Pick the class of an IOT device from its sysinfo on KLAP too.
+
+    Mirrors what python-kasa does after 0.10.x, where `_connect` no longer
+    limits the sysinfo lookup to XOR connections. Based on the approach in
+    pull request #1 by Corey Donohoe (@atmos).
+    """
+    original = getattr(device_factory, "_connect", None)
+    get_class = getattr(device_factory, "get_device_class_from_sys_info", None)
+    sysinfo_query = getattr(device_factory, "GET_SYSINFO_QUERY", None)
+    if original is None or get_class is None or sysinfo_query is None:
+        _LOGGER.warning(
+            "kasa_klap_fix: device type fix not applied; python-kasa internals "
+            "changed"
+        )
+        return
+
+    async def _connect(config, protocol):  # type: ignore[no-untyped-def]
+        # XOR connections already get this treatment from python-kasa.
+        if not isinstance(protocol, IotProtocol) or isinstance(
+            protocol._transport, XorTransport
+        ):
+            return await original(config, protocol)
+        # A login failure here propagates exactly as it would have from the
+        # original's first update(), after the KLAP v2 and XOR fallbacks ran.
+        info = await protocol.query(sysinfo_query)
+        try:
+            device_class = get_class(info)
+        except Exception:  # noqa: BLE001 - a type this python-kasa cannot place
+            _LOGGER.debug(
+                "kasa_klap_fix: could not tell the type of %s from its sysinfo; "
+                "leaving the choice to python-kasa",
+                config.host,
+                exc_info=True,
+            )
+            return await original(config, protocol)
+        device = device_class(config.host, protocol=protocol)
+        device.update_from_discover_info(info)
+        await device.update()
+        return device
+
+    device_factory._connect = _connect
+
+
 def resolved_imports() -> dict:
     """What we managed to import, for diagnostics."""
     return {
@@ -482,6 +535,7 @@ def apply(force_xor_hosts=(), tpap_credentials=None) -> None:
     _patch_handshake()
     _patch_iot_query()
     _patch_factory()
+    _patch_device_class()
     if TpapTransport is not None:
         _patch_smart_query()
     setattr(KlapTransport, _PATCH_FLAG, True)

@@ -50,6 +50,13 @@ Newer Kasa firmware breaks local authentication in a few different ways:
    [python-kasa#1590](https://github.com/python-kasa/python-kasa/issues/1590),
    [#1847](https://github.com/python-kasa/python-kasa/issues/1847)).
 
+4. **Wrong device type after a KLAP reconnect.** Not a login failure, but it
+   shows up on the same devices: python-kasa 0.10.x decides what an IOT-family
+   device *is* from its family name when reconnecting over KLAP, and that name
+   always means "plug". An HS300 strip then appears as a single plug with no
+   outlets, and dimmers lose their brightness control
+   ([#2](https://github.com/tnummy/homeassistant-kasa-klap-fix/issues/2)).
+
 ## What this does
 
 Patches python-kasa at runtime with three fallbacks, each used only after a
@@ -62,6 +69,10 @@ device's normal login fails:
    confirms it knows the TPAP login, switches that connection to a TPAP
    transport. This one needs your TP-Link account password; see
    [TPAP setup](#tpap-setup).
+
+It also asks every IOT-family device what type it is before creating it
+(v1.1.1), so strips, dimmers and wall switches reached through these fallbacks
+get their outlets, brightness and sensors instead of appearing as a plain plug.
 
 Every decision is made per live connection, from how the device actually
 answers, not from a list of IPs, so it survives DHCP reassignment. Devices that
@@ -172,6 +183,9 @@ device, but other models are untested.
 
 ## Changelog
 
+- **1.1.1** (2026-12-01) — strips, dimmers and wall switches no longer show up
+  as a plain plug after a KLAP reconnect
+  ([#2](https://github.com/tnummy/homeassistant-kasa-klap-fix/issues/2)).
 - **1.1.0** (2026-12-01) — TPAP fallback for firmware that dropped KLAP and AES
   (for example HS200 1.4.0); new `username` / `password` options; new `ecdsa`
   requirement.
