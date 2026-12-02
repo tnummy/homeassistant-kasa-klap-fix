@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- Source for docs/infographic.png. Render at 1200px wide, 2x scale:
+     "Google Chrome" --headless --hide-scrollbars --force-device-scale-factor=2
+       --window-size=1200,1052 --screenshot=infographic.png infographic.html -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kasa KLAP Fix quick start (v1.1)</title>
+<style>
+  :root {
+    --ink: #14213d;
+    --muted: #4a5672;
+    --line: #d5dbe8;
+    --page: #f4f6fb;
+    --card: #ffffff;
+    --navy: #14213d;
+    --accent: #0a7ea4;
+    --code-bg: #101a30;
+    --code-ink: #e6edf7;
+    --code-key: #7fd4f0;
+    --warn-bg: #fff4dc; --warn-line: #e5b649; --warn-ink: #6a4a00;
+    --ok-bg: #e6f6ec;   --ok-line: #5fb37e;   --ok-ink: #14532d;
+    --info-bg: #e8f1fd; --info-line: #7fa8e0; --info-ink: #173a6b;
+    --help-bg: #f1ecfb; --help-line: #a48fd6; --help-ink: #3b2a6e;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; background: var(--page); }
+  body {
+    font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color: var(--ink); font-size: 15px; line-height: 1.4;
+  }
+  header {
+    background: var(--navy); color: #fff; padding: 22px 32px 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  }
+  header h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.3px; }
+  header p { font-size: 17px; color: #bcd0ee; margin-top: 3px; }
+  .ver {
+    border: 2px solid #7fd4f0; color: #7fd4f0; border-radius: 10px;
+    padding: 8px 14px; text-align: center; font-weight: 700; white-space: nowrap;
+  }
+  .ver small { display: block; font-weight: 500; font-size: 12px; color: #bcd0ee; }
+  main { display: grid; grid-template-columns: 1.18fr 1fr; gap: 18px; padding: 18px 24px 16px; }
+  .steps { display: flex; flex-direction: column; gap: 10px; }
+  .steps .step { flex: 1 1 auto; align-content: center; }
+  .step {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 13px 16px 13px 14px; display: grid; grid-template-columns: 38px 1fr; gap: 12px;
+  }
+  .num {
+    width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #fff;
+    font-weight: 700; font-size: 18px; display: flex; align-items: center; justify-content: center;
+  }
+  .step h2 { font-size: 18px; font-weight: 700; margin-bottom: 3px; }
+  .step p { color: var(--muted); }
+  .step p + p { margin-top: 4px; }
+  code, pre { font-family: "SF Mono", Menlo, Consolas, monospace; }
+  code { background: #e9edf5; border-radius: 4px; padding: 1px 5px; font-size: 13px; color: var(--ink); }
+  pre {
+    background: var(--code-bg); color: var(--code-ink); border-radius: 8px;
+    padding: 9px 12px; font-size: 13px; line-height: 1.5; margin-top: 7px; white-space: pre;
+  }
+  pre .k { color: var(--code-key); }
+  pre .c { color: #8c9bb8; }
+  .url {
+    display: inline-block; margin-top: 6px; background: var(--info-bg); border: 1px solid var(--info-line);
+    border-radius: 6px; padding: 4px 10px; font-family: "SF Mono", Menlo, monospace; font-size: 13px;
+    color: var(--info-ink); font-weight: 600;
+  }
+  .side { display: flex; flex-direction: column; gap: 10px; }
+  .panel { border-radius: 12px; padding: 13px 16px; border: 1.5px solid; }
+  .panel h3 { font-size: 17px; font-weight: 700; margin-bottom: 5px; }
+  .panel ul { padding-left: 18px; }
+  .panel li { margin-top: 3px; }
+  .panel p + p, .panel ul + p { margin-top: 6px; }
+  .warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-ink); }
+  .ok   { background: var(--ok-bg);   border-color: var(--ok-line);   color: var(--ok-ink); }
+  .info { background: var(--info-bg); border-color: var(--info-line); color: var(--info-ink); }
+  .help { background: var(--help-bg); border-color: var(--help-line); color: var(--help-ink); }
+  .panel code { background: rgba(255,255,255,0.75); color: inherit; }
+  .quote {
+    background: rgba(255,255,255,0.75); border-radius: 6px; padding: 5px 9px; margin-top: 5px;
+    font-family: "SF Mono", Menlo, monospace; font-size: 12.5px;
+  }
+  footer {
+    background: var(--navy); color: #bcd0ee; text-align: center; padding: 10px 24px; font-size: 13.5px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Kasa KLAP Fix for Home Assistant</h1>
+    <p>Bring back Kasa devices that stopped logging in after a firmware update</p>
+  </div>
+  <div class="ver">v1.1.2 or newer<small>Using v1.0.x? See the older guide</small></div>
+</header>
+
+<main>
+  <section class="steps">
+    <div class="step">
+      <div class="num">1</div>
+      <div>
+        <h2>Install the component</h2>
+        <p><b>HACS:</b> add this as a custom repository (type Integration), then download release <b>v1.1.2</b> or newer.</p>
+        <p><b>Manual:</b> copy the <code>kasa_klap_fix</code> folder into <code>/config/custom_components/</code>.</p>
+        <span class="url">github.com/tnummy/homeassistant-kasa-klap-fix</span>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">2</div>
+      <div>
+        <h2>Add it to configuration.yaml</h2>
+        <p>The account lines are needed for devices whose firmware moved to TPAP, such as HS200 firmware 1.4.0.</p>
+<pre><span class="k">kasa_klap_fix:</span>
+  <span class="k">username:</span> !secret tplink_username
+  <span class="k">password:</span> !secret tplink_password</pre>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">3</div>
+      <div>
+        <h2>Put your TP-Link login in secrets.yaml</h2>
+        <p>Same folder as <code>configuration.yaml</code>. Use the login from the Kasa app.</p>
+<pre><span class="k">tplink_username:</span> "you@example.com"
+<span class="k">tplink_password:</span> "your-password"</pre>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">4</div>
+      <div>
+        <h2>Check, then restart Home Assistant</h2>
+        <p>Go to <b>Developer tools → YAML → Check configuration</b>. When it is valid, choose <b>Restart → Restart Home Assistant</b>. A quick reload is not enough.</p>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="num">5</div>
+      <div>
+        <h2>Your devices come back</h2>
+        <p>Devices already in Home Assistant reconnect on their own. To add a new one: <b>Settings → Devices &amp; services → Add integration → TP-Link</b>, using its IP address.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="side">
+    <div class="panel warn">
+      <h3>The problem</h3>
+      <p>After a firmware update, some Kasa devices refuse to log in, or drop to <b>unavailable</b> overnight while still working in the Kasa app. The log shows one of:</p>
+      <div class="quote">Device response did not match our challenge</div>
+      <div class="quote">unexpected klap response b'&lt;html&gt;…200 OK…'</div>
+    </div>
+
+    <div class="panel ok">
+      <h3>What the fix does</h3>
+      <p>Only after a device's normal login fails, it tries in turn:</p>
+      <ul>
+        <li><b>KLAP v2</b> hashing</li>
+        <li><b>XOR</b> on port 9999, for devices that still answer it</li>
+        <li><b>TPAP</b>, for firmware that removed KLAP and AES</li>
+      </ul>
+      <p>It also gives strips, dimmers and wall switches their proper type instead of a plain plug.</p>
+    </div>
+
+    <div class="panel info">
+      <h3>Good to know</h3>
+      <ul>
+        <li>No TPAP devices? Step 2 can be just <code>kasa_klap_fix:</code> and you can skip step 3.</li>
+        <li><code>secrets.yaml</code> is a plain-text file on your Home Assistant host and is included in backups.</li>
+        <li>A wrong password can lock a device; after a refusal the fix waits 6 hours before trying it again.</li>
+        <li>XOR is unencrypted and needs no login. Use it only on a network you trust.</li>
+        <li>Turn off firmware auto-update on devices that still work.</li>
+      </ul>
+    </div>
+
+    <div class="panel help">
+      <h3>Still having trouble?</h3>
+      <ul>
+        <li>Use v1.1.2 or newer, not 1.1.0 or 1.1.1.</li>
+        <li>Log says <code>No TP-Link account is configured</code>: recheck steps 2 and 3.</li>
+        <li>Check says <code>Secret … not defined</code>: the name in <code>secrets.yaml</code> does not match.</li>
+        <li>Search the Home Assistant log for <code>kasa</code>.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>Unofficial workaround · Not all devices or firmware versions are supported · Back up your Home Assistant configuration first</footer>
+</body>
+</html>
