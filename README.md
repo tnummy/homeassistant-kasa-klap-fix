@@ -170,6 +170,18 @@ The TPAP fallback has been tested against HS200(US) hardware 5.26 on firmware
 1.4.0, with python-kasa 0.10.2. It is written for any plain-http `SMART.*`
 device, but other models are untested.
 
+## Changelog
+
+- **1.1.0** (2026-12-01) — TPAP fallback for firmware that dropped KLAP and AES
+  (for example HS200 1.4.0); new `username` / `password` options; new `ecdsa`
+  requirement.
+- **1.0.1** (2026-09-29) — python-kasa imports deferred to an executor, clearing
+  Home Assistant's blocking-call warning at startup.
+- **1.0.0** (2026-09-22) — initial release: KLAP v1 → v2 retry and the
+  unauthenticated XOR fallback.
+
+Full details are in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 The component's own code (`__init__.py`, `patch.py`) is MIT — see
